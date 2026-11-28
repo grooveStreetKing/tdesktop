@@ -135,33 +135,55 @@ jobs:
       - name: Telegram Desktop build.
         if: env.ONLY_CACHE == 'false'
         run: |
-          DEFINE=""
+          DEFINES=""
+
           if [ -n "${{ matrix.defines }}" ]; then
-            DEFINE="-D ${{ matrix.defines }}=ON"
-            echo Define from matrix: $DEFINE
-            echo "ARTIFACT_NAME=Telegram ${{ matrix.defines }}" >> $GITHUB_ENV
+            DEFINES="-D ${{ matrix.defines }}=ON"
+            echo "Define from matrix: $DEFINES"
+            echo "ARTIFACT_NAME=Telegram ${{ matrix.defines }}" >> "$GITHUB_ENV"
           else
-            echo "ARTIFACT_NAME=Telegram" >> $GITHUB_ENV
+            echo "ARTIFACT_NAME=Telegram" >> "$GITHUB_ENV"
           fi
 
           ccache -z
 
           docker run --rm \
-          -u $(id -u) \
-          -v $PWD:/usr/src/tdesktop \
-          -v ${{ env.CCACHE_DIR }}:/var/cache/ccache \
-          -e CONFIG=Debug \
-          -e CCACHE_SLOPPINESS=pch_defines,time_macros \
-          $IMAGE_TAG \
-          env -u CCACHE_DISABLE /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
-          -D CMAKE_CONFIGURATION_TYPES=Debug \
-          -D CMAKE_C_FLAGS_DEBUG="-O0 -fpch-preprocess" \
-          -D CMAKE_CXX_FLAGS_DEBUG="-O0 -fpch-preprocess" \
-          -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
-          -D TDESKTOP_API_TEST=ON \
-          -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF \
-          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF \
-          $DEFINE
+            -u "$(id -u)" \
+            -v "$PWD:/usr/src/tdesktop" \
+            -v "${{ env.CCACHE_DIR }}:/var/cache/ccache" \
+            -e CONFIG=Debug \
+            -e DEFINES="$DEFINES" \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+            -e CMAKE_CONFIGURATION_TYPES=Debug \
+            -e CMAKE_C_FLAGS_DEBUG="-O0 -fpch-preprocess" \
+            -e CMAKE_CXX_FLAGS_DEBUG="-O0 -fpch-preprocess" \
+            -e CMAKE_COMPILE_WARNING_AS_ERROR=ON \
+            -e TDESKTOP_API_TEST=ON \
+            -e DESKTOP_APP_DISABLE_AUTOUPDATE=OFF \
+            -e DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF \
+            "${{ env.IMAGE_TAG }}" \
+            bash -lc '
+              set -euxo pipefail
+
+              dnf -y reinstall expat expat-devel python3.12-libs
+              dnf -y distro-sync expat python3.12 python3.12-libs python3.12-pip
+              ldconfig
+
+              python3.12 -c "import pyexpat"
+              python3.12 -c "import xml.etree.ElementTree as ET; ET.fromstring('\"'\"'<root />'\"'\"')"
+
+              cd /usr/src/tdesktop
+              env -u CCACHE_DISABLE \
+                /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+                -D CMAKE_CONFIGURATION_TYPES=Debug \
+                -D CMAKE_C_FLAGS_DEBUG="-O0 -fpch-preprocess" \
+                -D CMAKE_CXX_FLAGS_DEBUG="-O0 -fpch-preprocess" \
+                -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
+                -D TDESKTOP_API_TEST=ON \
+                -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF \
+                -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF \
+                $DEFINES
+            '
 
       - name: Count ccache misses.
         id: ccache-stats
