@@ -42,9 +42,9 @@ jobs:
       - name: Prepare build libraries and Docker image
         run: ./Telegram/build/prepare/linux.sh
 
-      - name: Verify container XML compatibility
+      - name: Verify container66 XML compatibility
         run: |
-          docker run --rm \
+          docker run --rm --user 0:0 \
             tdesktop:centos_env \
             sh -c 'ldconfig && python3.12 -c "from xml.etree import ElementTree; print(\"XML support OK\")"'
 
