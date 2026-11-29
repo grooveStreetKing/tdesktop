@@ -17,38 +17,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Cache build dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache
-            ~/.ccache
-            /var/cache
-          key: linux-build-${{ runner.os }}-${{ hashFiles('Telegram/build/**', 'CMakeLists.txt', '**/CMakeLists.txt') }}
-          restore-keys: |
-            linux-build-${{ runner.os }}-
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install Poetry
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install poetry
-          poetry --version
-
-      - name: Prepare build libraries and Docker image
-        run: ./Telegram/build/prepare/linux.sh
-
-      - name: Verify container66 XML compatibility
-        run: |
-          docker run --rm --user 0:0 \
-            tdesktop:centos_env \
-            sh -c 'ldconfig && python3.12 -c "from xml.etree import ElementTree; print(\"XML support OK\")"'
-
-      - name: Build Telegram Desktop
+      - name: Prepare build environment and build
         env:
           TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
           TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
@@ -59,19 +28,25 @@ jobs:
           fi
 
           docker run --rm \
-            -u "$(id -u)" \
+            --user 0:0 \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
             -v "$GITHUB_WORKSPACE/.cache:/root/.cache" \
             -v "$GITHUB_WORKSPACE/.ccache:/root/.ccache" \
+            -w /usr/src/tdesktop \
+            -e TDESKTOP_API_ID="$TDESKTOP_API_ID" \
+            -e TDESKTOP_API_HASH="$TDESKTOP_API_HASH" \
             -e CONFIG=Debug \
-            tdesktop:centos_env \
-            /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
-            -D TDESKTOP_API_ID="$TDESKTOP_API_ID" \
-            -D TDESKTOP_API_HASH="$TDESKTOP_API_HASH"
-
-      - name: Upload build output
-        uses: actions/upload-artifact@v4
-        with:
-          name: telegram-desktop-linux
-          path: out/
-          if-no-files-found: error
+            ubuntu:24.04 \
+            bash -euc '
+              apt-get update
+              apt-get install -y git python3 python3-pip python3-venv curl ca-certificates
+              python3 -m pip install --upgrade pip --break-system-packages
+              python3 -m pip install poetry --break-system-packages
+              poetry --version
+              ./Telegram/build/prepare/linux.sh
+              ldconfig
+              python3 -c "from xml.etree import ElementTree; print(\"XML support OK\")"
+              ./Telegram/build/docker/centos_env/build.sh \
+                -D TDESKTOP_API_ID="$TDESKTOP_API_ID" \
+                -D TDESKTOP_API_HASH="$TDESKTOP_API_HASH"
+            '
